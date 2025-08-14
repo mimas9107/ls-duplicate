@@ -1,0 +1,7 @@
+[package]
+name = "ls-duplicate"
+version = "0.1.0"
+edition = "20250814"
+
+[dependencies]
+
