@@ -14,11 +14,35 @@ fn main() -> Result<()> {
 
     // 跳過第一個參數（程式名稱），遍歷所有命令列參數
     for arg in env::args().skip(1) {
-        match arg.as_str() {
-            "-l" => long_format = true,
-            "-a" => show_hidden = true,
-            "-s" => sort_by_time = true,
-            _ => paths.push(PathBuf::from(arg)), // 所有不認識的參數都當作路徑
+        if arg.starts_with('-') && arg.len() > 1 {
+            // 處理合併的參數，例如 "-als"
+            if arg.len() > 2 {
+                for c in arg.chars().skip(1) {
+                    match c {
+                        'l' => long_format = true,
+                        'a' => show_hidden = true,
+                        's' => sort_by_time = true,
+                        _ => {
+                            eprintln!("ls: unrecognized option -- '{}'", c);
+                            return Ok(());
+                        }
+                    }
+                }
+            } else {
+                // 處理單一參數，例如 "-a"
+                match arg.as_str() {
+                    "-l" => long_format = true,
+                    "-a" => show_hidden = true,
+                    "-s" => sort_by_time = true,
+                    _ => {
+                        eprintln!("ls: unrecognized option -- '{}'", arg);
+                        return Ok(());
+                    }
+                }
+            }
+        } else {
+            // 處理路徑
+            paths.push(PathBuf::from(arg));
         }
     }
 
@@ -30,10 +54,9 @@ fn main() -> Result<()> {
     for path in &paths {
         if !path.exists() {
             eprintln!("ls: cannot access '{}': No such file or directory", path.display());
-            continue; // 跳過不存在的路徑
+            continue;
         }
 
-        // 讀取目錄內容
         let mut entries: Vec<_> = fs::read_dir(path)?
             .filter_map(std::result::Result::ok)
             .filter(|entry| {
@@ -43,14 +66,12 @@ fn main() -> Result<()> {
             })
             .collect();
         
-        // 依據檔案修改時間排序
         if sort_by_time {
             entries.sort_by_cached_key(|entry| {
                 let metadata = entry.metadata().unwrap();
                 metadata.modified().unwrap()
             });
         } else {
-            // 預設依據檔名排序
             entries.sort_by_cached_key(|entry| entry.file_name());
         }
 
@@ -58,7 +79,6 @@ fn main() -> Result<()> {
             println!("\n{}:", path.display());
         }
 
-        // 格式化輸出
         for entry in &entries {
             let metadata = entry.metadata()?;
             let styled_filename = style_filename(&entry.path(), &metadata);
