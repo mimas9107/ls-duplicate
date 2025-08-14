@@ -2,67 +2,83 @@ use std::env;
 use std::fs;
 use std::io::{self, Result};
 //use std::os::windows::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use colored::*;
 use chrono::{DateTime, Local};
 
 fn main() -> Result<()> {
-    let args: Vec<String> = env::args().collect();
-    let long_format = args.iter().any(|arg| arg == "-l");
-    let show_hidden = args.iter().any(|arg| arg == "-a");
-    let sort_by_time = args.iter().any(|arg| arg == "-s");
+    let mut long_format = false;
+    let mut show_hidden = false;
+    let mut sort_by_time = false;
+    let mut paths = Vec::new();
 
-    let current_dir = match args.get(1) {
-        Some(dir) if dir != "-l" && dir != "-a" && dir != "-s" => Path::new(dir),
-        _ => Path::new("."),
-    };
-
-    if !current_dir.exists() {
-        eprintln!("ls: cannot access '{}': No such file or directory", current_dir.display());
-        return Ok(());
+    // 跳過第一個參數（程式名稱），遍歷所有命令列參數
+    for arg in env::args().skip(1) {
+        match arg.as_str() {
+            "-l" => long_format = true,
+            "-a" => show_hidden = true,
+            "-s" => sort_by_time = true,
+            _ => paths.push(PathBuf::from(arg)), // 所有不認識的參數都當作路徑
+        }
     }
 
-    let mut entries: Vec<_> = fs::read_dir(current_dir)?
-        .filter_map(std::result::Result::ok)
-        .filter(|entry| {
-            let filename = entry.file_name();
-            let filename_str = filename.to_string_lossy();
-            show_hidden || !filename_str.starts_with('.')
-        })
-        .collect();
-    
-    // 如果有 -s 參數，依據檔案修改時間排序
-    if sort_by_time {
-        entries.sort_by_cached_key(|entry| {
-            let metadata = entry.metadata().unwrap();
-            metadata.modified().unwrap()
-        });
+    // 如果沒有提供路徑，則預設為當前目錄
+    if paths.is_empty() {
+        paths.push(PathBuf::from("."));
     }
 
-    // 格式化輸出
-    for entry in &entries {
-        let metadata = entry.metadata()?;
-        let filename = entry.file_name();
-        let filename_str = filename.to_string_lossy();
+    for path in &paths {
+        if !path.exists() {
+            eprintln!("ls: cannot access '{}': No such file or directory", path.display());
+            continue; // 跳過不存在的路徑
+        }
 
-        let styled_filename = style_filename(&entry.path(), &metadata);
-
-        if long_format {
-            let file_size = metadata.len();
-            let modified: DateTime<Local> = metadata.modified()?.into();
-            let time_str = modified.format("%b %d %H:%M").to_string();
-
-            // 這裡可以加入更多資訊，例如檔案權限
-            println!("{:>8}\t{:<12}\t{}", file_size, time_str, styled_filename);
+        // 讀取目錄內容
+        let mut entries: Vec<_> = fs::read_dir(path)?
+            .filter_map(std::result::Result::ok)
+            .filter(|entry| {
+                let filename = entry.file_name();
+                let filename_str = filename.to_string_lossy();
+                show_hidden || !filename_str.starts_with('.')
+            })
+            .collect();
+        
+        // 依據檔案修改時間排序
+        if sort_by_time {
+            entries.sort_by_cached_key(|entry| {
+                let metadata = entry.metadata().unwrap();
+                metadata.modified().unwrap()
+            });
         } else {
-            println!("{}", styled_filename);
+            // 預設依據檔名排序
+            entries.sort_by_cached_key(|entry| entry.file_name());
+        }
+
+        if paths.len() > 1 {
+            println!("\n{}:", path.display());
+        }
+
+        // 格式化輸出
+        for entry in &entries {
+            let metadata = entry.metadata()?;
+            let styled_filename = style_filename(&entry.path(), &metadata);
+
+            if long_format {
+                let file_size = metadata.len();
+                let modified: DateTime<Local> = metadata.modified()?.into();
+                let time_str = modified.format("%b %d %H:%M").to_string();
+
+                println!("{:>8}\t{:<12}\t{}", file_size, time_str, styled_filename);
+            } else {
+                println!("{}", styled_filename);
+            }
         }
     }
 
     Ok(())
 }
 
-// 根據檔案類型回傳帶有顏色的字串
+/// 根據檔案類型回傳帶有顏色的字串
 fn style_filename(path: &Path, metadata: &fs::Metadata) -> colored::ColoredString {
     let filename = path.file_name().unwrap().to_string_lossy();
     let mut styled_filename = filename.normal();
@@ -76,10 +92,10 @@ fn style_filename(path: &Path, metadata: &fs::Metadata) -> colored::ColoredStrin
             match ext_str.to_lowercase().as_str() {
                 "exe" | "bat" | "cmd" | "ps1" => styled_filename = styled_filename.green().bold(),
                 "zip" | "rar" | "7z" => styled_filename = styled_filename.red(),
+                "log" | "txt" | "md" => styled_filename = styled_filename.yellow(),
                 _ => {}
             }
         }
     }
-
     styled_filename
 }
