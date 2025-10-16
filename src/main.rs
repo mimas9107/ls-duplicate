@@ -1,7 +1,7 @@
 use std::env;
 use std::fs;
-use std::io::{self, Result};
-//use std::os::windows::fs::MetadataExt;
+use std::io::{Result};
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use colored::*;
 use chrono::{DateTime, Local};
